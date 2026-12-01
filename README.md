@@ -834,6 +834,14 @@ $page = Hypernexus::endpoint('customers')
 
 Hypernexus handles the Business Central `$skiptoken` internally.
 
+The page size is sent as a `Prefer: odata.maxpagesize` header, which makes
+Business Central page the results and return a next link; `$top` is not used.
+
+`total()` is only filled on the first page (no cursor). Business Central counts
+after applying the skip token, so a later page could only report how many
+records remain. Keep the first page's total if you need it, e.g. for
+"Showing 50 of 250".
+
 ---
 
 ## Pagination Data

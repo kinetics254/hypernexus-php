@@ -49,7 +49,7 @@ class Paginator implements IteratorAggregate
     }
 
     /**
-     * Get the total number of records, when available.
+     * Get the total number of records. Only set on the first page.
      */
     public function total(): ?int
     {

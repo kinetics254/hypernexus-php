@@ -258,23 +258,35 @@ class QueryBuilder
         return $this;
     }
 
+    /**
+     * Page through results with Business Central's server-driven paging.
+     *
+     * The page size is requested with the `Prefer: odata.maxpagesize` header
+     * (not `$top`, which would stop Business Central returning a nextLink).
+     * The cursor is the `$skiptoken` from the previous page's nextLink.
+     * The total is only returned on the first page (no cursor).
+     */
     public function paginate(
         ?int $perPage = null,
         ?string $cursor = null,
     ): Paginator {
-        $perPage ??= config('hypernexus.api.per_page', 50);
+        $perPage = max(1, (int) ($perPage ?? config('hypernexus.api.per_page', 50)));
 
         $params = $this->params;
 
-        $params['$count'] = 'true';
-        $params['$top'] = $perPage;
-
-        if ($cursor !== null) {
-            $params['$skiptoken'] = base64_decode($cursor);
+        // Business Central counts after applying the skiptoken, so a count on a
+        // later page is only what remains. Count on the first page alone.
+        if ($cursor !== null && $cursor !== '') {
+            $params['$skiptoken'] = $this->decodeCursor($cursor);
+        } else {
+            $params['$count'] = 'true';
         }
 
-        $response = $this->endpoint->get(
+        $response = $this->client->request(
+            method: 'GET',
+            endpoint: $this->endpoint->path(),
             query: $params,
+            headers: ['Prefer' => "odata.maxpagesize={$perPage}"],
             rawResponse: true,
         );
 
@@ -303,13 +315,28 @@ class QueryBuilder
             return null;
         }
 
-        parse_str($query, $params);
+        // Read the pair directly: parse_str() would turn a "+" in the token
+        // into a space.
+        foreach (explode('&', $query) as $pair) {
+            [$key, $value] = array_pad(explode('=', $pair, 2), 2, '');
 
-        $skipToken = $params['$skiptoken'] ?? null;
+            if (rawurldecode($key) === '$skiptoken') {
+                return $this->encodeCursor(rawurldecode($value));
+            }
+        }
 
-        return $skipToken !== null
-            ? base64_encode($skipToken)
-            : null;
+        return null;
+    }
+
+    /** URL-safe base64, so the cursor can travel in a query string. */
+    protected function encodeCursor(string $skipToken): string
+    {
+        return rtrim(strtr(base64_encode($skipToken), '+/', '-_'), '=');
+    }
+
+    protected function decodeCursor(string $cursor): string
+    {
+        return (string) base64_decode(strtr($cursor, '-_', '+/'));
     }
 
     public function params(): array
